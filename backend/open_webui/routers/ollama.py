@@ -126,7 +126,6 @@ async def send_post_request(
     user: UserModel = None,
     metadata: Optional[dict] = None,
 ):
-
     r = None
     try:
         session = aiohttp.ClientSession(
@@ -961,14 +960,25 @@ async def show_model_info(
 
     model = form_data.get("model")
 
-    if model not in models:
+    prefixes = [
+        c["prefix_id"]
+        for c in request.app.state.config.OLLAMA_API_CONFIGS.values()
+        if (p := c.get("prefix_id")) and f"{p}.{model}" in models
+    ]
+
+    if not (model in models or prefixes):
         raise HTTPException(
             status_code=400,
             detail=ERROR_MESSAGES.MODEL_NOT_FOUND(model),
         )
 
-    url_idx = random.choice(models[model]["urls"])
+    urls = []
+    for p in prefixes:
+        urls.extend(models[f"{p}.{model}"]["urls"])
+    if model in models:
+        urls.extend(models[model]["urls"])
 
+    url_idx = random.choice(urls)
     url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
     key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
@@ -1578,7 +1588,6 @@ async def get_openai_models(
     url_idx: Optional[int] = None,
     user=Depends(get_verified_user),
 ):
-
     models = []
     if url_idx is None:
         model_list = await get_all_models(request, user=user)
